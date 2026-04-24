@@ -320,6 +320,37 @@
       line-height: 1.45;
     }
 
+    .coord-details {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin: 10px 0 0;
+      background: var(--border);
+    }
+
+    .coord-detail {
+      background: rgba(31, 41, 55, 0.78);
+      padding: 10px 12px;
+      min-height: 56px;
+    }
+
+    .coord-detail .label {
+      color: var(--muted);
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .coord-detail .value {
+      color: var(--text);
+      font-size: 0.9rem;
+      overflow-wrap: anywhere;
+    }
+
     .grid {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -410,6 +441,10 @@
       .map-wrap iframe {
         height: 250px;
       }
+
+      .coord-details {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
@@ -468,6 +503,20 @@
         <div class="map-wrap">
           <iframe id="mapFrame" title="Callsign map location" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
         </div>
+        <div class="coord-details" aria-label="Coordinate details">
+          <div class="coord-detail">
+            <div class="label">Elevation</div>
+            <div id="coordElevation" class="value">—</div>
+          </div>
+          <div class="coord-detail">
+            <div class="label">UTM</div>
+            <div id="coordUtm" class="value">—</div>
+          </div>
+          <div class="coord-detail">
+            <div class="label">MGRS</div>
+            <div id="coordMgrs" class="value">—</div>
+          </div>
+        </div>
         <p class="map-note">
           Map is based on the latitude and longitude returned by HamDB. Grid square shown above is returned directly from the API.
         </p>
@@ -506,6 +555,9 @@
         ['grid', 'Grid'],
         ['lat', 'Latitude'],
         ['lon', 'Longitude'],
+        ['elevation', 'Elevation'],
+        ['utm', 'UTM'],
+        ['mgrs', 'MGRS'],
         ['fname', 'First Name'],
         ['mi', 'Middle Initial'],
         ['name', 'Name'],
@@ -541,6 +593,185 @@
         return apiResponse || {};
       }
 
+      function maidenheadToLatLon(grid) {
+        grid = String(grid || '').trim().toUpperCase();
+        if (grid.length < 4) return null;
+        var A = 'A'.charCodeAt(0);
+        var lon = -180;
+        var lat = -90;
+        var lonWidth = 20;
+        var latHeight = 10;
+
+        lon += (grid.charCodeAt(0) - A) * 20;
+        lat += (grid.charCodeAt(1) - A) * 10;
+        lon += parseInt(grid.charAt(2), 10) * 2;
+        lat += parseInt(grid.charAt(3), 10) * 1;
+        lonWidth = 2;
+        latHeight = 1;
+
+        if (grid.length >= 6) {
+          lon += (grid.charCodeAt(4) - A) * (5 / 60);
+          lat += (grid.charCodeAt(5) - A) * (2.5 / 60);
+          lonWidth = 5 / 60;
+          latHeight = 2.5 / 60;
+        }
+
+        lon += lonWidth / 2;
+        lat += latHeight / 2;
+        if (!isFinite(lat) || !isFinite(lon)) return null;
+        return { lat: lat, lon: lon, approximate: true };
+      }
+
+      function getLatLon(data) {
+        var latNum = parseFloat(data.lat);
+        var lonNum = parseFloat(data.lon);
+        if (isFinite(latNum) && isFinite(lonNum) && latNum >= -90 && latNum <= 90 && lonNum >= -180 && lonNum <= 180) {
+          return { lat: latNum, lon: lonNum, approximate: false };
+        }
+        return maidenheadToLatLon(data.grid);
+      }
+
+      function latitudeBandLetter(lat) {
+        if (lat < -80 || lat > 84) return '';
+        var bands = 'CDEFGHJKLMNPQRSTUVWX';
+        var index = Math.floor((lat + 80) / 8);
+        if (index < 0) index = 0;
+        if (index > bands.length - 1) index = bands.length - 1;
+        return bands.charAt(index);
+      }
+
+      function latLonToUtm(lat, lon) {
+        var a = 6378137.0;
+        var eccSquared = 0.00669438;
+        var k0 = 0.9996;
+        var latRad = lat * Math.PI / 180;
+        var lonRad = lon * Math.PI / 180;
+        var zoneNumber = Math.floor((lon + 180) / 6) + 1;
+
+        if (lat >= 56.0 && lat < 64.0 && lon >= 3.0 && lon < 12.0) zoneNumber = 32;
+        if (lat >= 72.0 && lat < 84.0) {
+          if (lon >= 0.0 && lon < 9.0) zoneNumber = 31;
+          else if (lon >= 9.0 && lon < 21.0) zoneNumber = 33;
+          else if (lon >= 21.0 && lon < 33.0) zoneNumber = 35;
+          else if (lon >= 33.0 && lon < 42.0) zoneNumber = 37;
+        }
+
+        var lonOrigin = (zoneNumber - 1) * 6 - 180 + 3;
+        var lonOriginRad = lonOrigin * Math.PI / 180;
+        var eccPrimeSquared = eccSquared / (1 - eccSquared);
+        var N = a / Math.sqrt(1 - eccSquared * Math.sin(latRad) * Math.sin(latRad));
+        var T = Math.tan(latRad) * Math.tan(latRad);
+        var C = eccPrimeSquared * Math.cos(latRad) * Math.cos(latRad);
+        var A = Math.cos(latRad) * (lonRad - lonOriginRad);
+
+        var M = a * ((1 - eccSquared / 4 - 3 * eccSquared * eccSquared / 64 - 5 * eccSquared * eccSquared * eccSquared / 256) * latRad
+          - (3 * eccSquared / 8 + 3 * eccSquared * eccSquared / 32 + 45 * eccSquared * eccSquared * eccSquared / 1024) * Math.sin(2 * latRad)
+          + (15 * eccSquared * eccSquared / 256 + 45 * eccSquared * eccSquared * eccSquared / 1024) * Math.sin(4 * latRad)
+          - (35 * eccSquared * eccSquared * eccSquared / 3072) * Math.sin(6 * latRad));
+
+        var easting = k0 * N * (A + (1 - T + C) * Math.pow(A, 3) / 6
+          + (5 - 18 * T + T * T + 72 * C - 58 * eccPrimeSquared) * Math.pow(A, 5) / 120) + 500000.0;
+
+        var northing = k0 * (M + N * Math.tan(latRad) * (A * A / 2
+          + (5 - T + 9 * C + 4 * C * C) * Math.pow(A, 4) / 24
+          + (61 - 58 * T + T * T + 600 * C - 330 * eccPrimeSquared) * Math.pow(A, 6) / 720));
+
+        if (lat < 0) northing += 10000000.0;
+
+        return {
+          zoneNumber: zoneNumber,
+          zoneLetter: latitudeBandLetter(lat),
+          hemisphere: lat >= 0 ? 'N' : 'S',
+          easting: easting,
+          northing: northing
+        };
+      }
+
+      function utmToMgrs(utm) {
+        if (!utm.zoneLetter) return '—';
+        var eastingLetters = ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'];
+        var northingLetters = ['ABCDEFGHJKLMNPQRSTUV', 'FGHJKLMNPQRSTUVABCDE'];
+        var setIndex = (utm.zoneNumber - 1) % 3;
+        var e100k = Math.floor(utm.easting / 100000);
+        if (e100k < 1) e100k = 1;
+        if (e100k > 8) e100k = 8;
+        var eLetter = eastingLetters[setIndex].charAt(e100k - 1);
+        var n100k = Math.floor(utm.northing / 100000) % 20;
+        var nLetter = northingLetters[(utm.zoneNumber - 1) % 2].charAt(n100k);
+        var eRemainder = String(Math.floor(utm.easting % 100000)).padStart(5, '0');
+        var nRemainder = String(Math.floor(utm.northing % 100000)).padStart(5, '0');
+        return utm.zoneNumber + utm.zoneLetter + ' ' + eLetter + nLetter + ' ' + eRemainder + ' ' + nRemainder;
+      }
+
+      function addDerivedLocationData(data) {
+        var pos = getLatLon(data);
+        data.elevation = '—';
+        data.utm = '—';
+        data.mgrs = '—';
+
+        if (!pos) {
+          coordElevation.textContent = '—';
+          coordUtm.textContent = '—';
+          coordMgrs.textContent = '—';
+          return data;
+        }
+
+        if ((clean(data.lat) === '—' || clean(data.lon) === '—') && pos.approximate) {
+          data.lat = pos.lat.toFixed(5) + ' approx from grid';
+          data.lon = pos.lon.toFixed(5) + ' approx from grid';
+        }
+
+        var utm = latLonToUtm(pos.lat, pos.lon);
+        data.utm = utm.zoneNumber + utm.zoneLetter + ' ' + Math.round(utm.easting).toLocaleString() + ' E ' + Math.round(utm.northing).toLocaleString() + ' N';
+        data.mgrs = utmToMgrs(utm);
+        data.elevation = 'Loading...';
+
+        coordElevation.textContent = data.elevation;
+        coordUtm.textContent = data.utm;
+        coordMgrs.textContent = data.mgrs;
+
+        return data;
+      }
+
+      function updateFieldValue(key, value) {
+        var el = fieldsGrid.querySelector('[data-field-key="' + key + '"] .value');
+        if (el) el.textContent = clean(value);
+        if (key === 'elevation') coordElevation.textContent = clean(value);
+        if (key === 'utm') coordUtm.textContent = clean(value);
+        if (key === 'mgrs') coordMgrs.textContent = clean(value);
+      }
+
+      function fetchElevation(data) {
+        var pos = getLatLon(data);
+        if (!pos) return;
+
+        var endpoint = 'https://api.open-meteo.com/v1/elevation?latitude='
+          + encodeURIComponent(pos.lat)
+          + '&longitude='
+          + encodeURIComponent(pos.lon);
+
+        fetch(endpoint, { method: 'GET', cache: 'no-store' })
+          .then(function (response) {
+            if (!response.ok) throw new Error('Elevation lookup failed.');
+            return response.json();
+          })
+          .then(function (payload) {
+            var elevation = payload && payload.elevation && payload.elevation.length ? payload.elevation[0] : null;
+            if (elevation === null || elevation === undefined || !isFinite(Number(elevation))) {
+              data.elevation = '—';
+            } else {
+              var meters = Math.round(Number(elevation));
+              var feet = Math.round(meters * 3.28084);
+              data.elevation = meters.toLocaleString() + ' m / ' + feet.toLocaleString() + ' ft';
+            }
+            updateFieldValue('elevation', data.elevation);
+          })
+          .catch(function () {
+            data.elevation = 'Unavailable';
+            updateFieldValue('elevation', data.elevation);
+          });
+      }
+
       function renderFields(data) {
         fieldsGrid.innerHTML = '';
 
@@ -550,6 +781,7 @@
 
           var field = document.createElement('div');
           field.className = 'field';
+          field.setAttribute('data-field-key', key);
 
           var labelEl = document.createElement('div');
           labelEl.className = 'label';
@@ -607,6 +839,8 @@
         var licenseClass = clean(data.class);
         var expires = clean(data.expires);
 
+        data = addDerivedLocationData(data);
+
         callTitle.textContent = call;
         nameLine.textContent = fullName + ' • Class ' + licenseClass + ' • Expires ' + expires;
 
@@ -615,6 +849,7 @@
 
         renderLocation(data);
         renderFields(data);
+        fetchElevation(data);
 
         resultCard.className = 'result-card show';
 
@@ -660,6 +895,9 @@
         resultCard.className = 'result-card';
         locationPanel.className = 'location-panel';
         mapFrame.removeAttribute('src');
+        coordElevation.textContent = '—';
+        coordUtm.textContent = '—';
+        coordMgrs.textContent = '—';
         setMessage('Looking up ' + callsign + '...');
 
         lookupCallsign(callsign)
@@ -676,6 +914,9 @@
             resultCard.className = 'result-card';
             locationPanel.className = 'location-panel';
             mapFrame.removeAttribute('src');
+            coordElevation.textContent = '—';
+            coordUtm.textContent = '—';
+            coordMgrs.textContent = '—';
             setMessage(error && error.message ? error.message : 'Something went wrong while looking up that callsign.', 'error');
           })
           .then(function () {
