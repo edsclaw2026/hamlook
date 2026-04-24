@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>HamDB Callsign Lookup</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #111827;
+      --panel-2: #1f2937;
+      --text: #e5e7eb;
+      --muted: #9ca3af;
+      --accent: #38bdf8;
+      --accent-2: #0ea5e9;
+      --good: #22c55e;
+      --bad: #ef4444;
+      --border: rgba(255, 255, 255, 0.12);
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: rgba(56, 189, 248, 0.25);
+    }
+
+    html, body {
+      min-height: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(56, 189, 248, 0.24), transparent 34rem),
+        radial-gradient(circle at bottom right, rgba(14, 165, 233, 0.16), transparent 32rem),
+        var(--bg);
+    }
+
+    .wrap {
+      width: min(1100px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 16px 0;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .badge {
+      display: inline-block;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--accent);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 0.9rem;
+      margin-bottom: 10px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: clamp(1.75rem, 6vw, 3rem);
+      letter-spacing: -0.05em;
+      line-height: 0.95;
+    }
+
+    .subtitle {
+      color: var(--muted);
+      max-width: 600px;
+      margin: 10px auto 0;
+      font-size: 0.95rem;
+      line-height: 1.4;
+    }
+
+    .search-card, .result-card {
+      background: rgba(17, 24, 39, 0.88);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow);
+      border-radius: 18px;
+      overflow: hidden;
+    }
+
+    .search-card {
+      padding: 16px;
+      margin: 0 auto 16px;
+      max-width: 560px;
+      text-align: center;
+    }
+
+    label {
+      display: block;
+      color: var(--muted);
+      font-size: 0.95rem;
+      margin-bottom: 5px;
+    }
+
+    .search-row {
+      display: flex;
+      justify-content: center;
+      align-items: end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .input-wrap {
+      width: 170px;
+      text-align: left;
+    }
+
+    .button-wrap {
+      width: 120px;
+    }
+
+    input {
+      width: 100%;
+      min-height: 48px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-size: 16px;
+      padding: 0 12px;
+      outline: none;
+      text-transform: uppercase;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    input:focus {
+      border-color: rgba(56, 189, 248, 0.8);
+      box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.16);
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    button {
+      width: 100%;
+      min-height: 48px;
+      border: 0;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #00111c;
+      font-weight: 800;
+      font-size: 16px;
+      padding: 0 12px;
+      cursor: pointer;
+      touch-action: manipulation;
+      -webkit-appearance: none;
+      appearance: none;
+      user-select: none;
+      -webkit-user-select: none;
+      position: relative;
+      z-index: 10;
+    }
+
+    button:active {
+      transform: scale(0.98);
+      filter: brightness(1.05);
+    }
+
+    button:disabled {
+      opacity: 0.7;
+    }
+
+    .hint {
+      color: var(--muted);
+      margin: 8px 0 0;
+      font-size: 0.92rem;
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      color: #bae6fd;
+    }
+
+    .message {
+      display: none;
+      margin-top: 6px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+    }
+
+    .message.show {
+      display: block;
+    }
+
+    .message.error {
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.12);
+    }
+
+    .message.success {
+      border-color: rgba(34, 197, 94, 0.45);
+      color: #bbf7d0;
+      background: rgba(34, 197, 94, 0.12);
+    }
+
+    .result-card {
+      display: none;
+    }
+
+    .result-card.show {
+      display: block;
+    }
+
+    .result-top {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 10px;
+      align-items: center;
+      padding: 12px;
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.18), rgba(255, 255, 255, 0.04));
+      border-bottom: 1px solid var(--border);
+    }
+
+    .call-title {
+      margin: 0;
+      font-size: clamp(1.8rem, 7vw, 3.2rem);
+      letter-spacing: -0.04em;
+      line-height: 0.9;
+    }
+
+    .name-line {
+      color: var(--muted);
+      margin-top: 6px;
+      font-size: 0.95rem;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 92px;
+      padding: 7px 11px;
+      border-radius: 999px;
+      font-weight: 800;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.08);
+      text-transform: uppercase;
+    }
+
+    .status-pill.active {
+      color: #bbf7d0;
+      background: rgba(34, 197, 94, 0.14);
+      border-color: rgba(34, 197, 94, 0.38);
+    }
+
+    .status-pill.expired,
+    .status-pill.cancelled,
+    .status-pill.terminated {
+      color: #fecaca;
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.38);
+    }
+
+    .location-panel {
+      display: none;
+      padding: 14px 18px 18px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(15, 23, 42, 0.55);
+    }
+
+    .location-panel.show {
+      display: block;
+    }
+
+    .location-header {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+
+    .location-title {
+      margin: 0;
+      font-size: 0.95rem;
+      letter-spacing: -0.02em;
+    }
+
+    .grid-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 7px 11px;
+      min-width: 96px;
+      border-radius: 14px;
+      color: #00111c;
+      background: linear-gradient(135deg, #7dd3fc, #38bdf8);
+      font-size: 0.95rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+    }
+
+    .map-wrap {
+      overflow: hidden;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: #0b1120;
+      min-height: 260px;
+    }
+
+    .map-wrap iframe {
+      display: block;
+      width: 100%;
+      height: 300px;
+      border: 0;
+    }
+
+    .map-note {
+      color: var(--muted);
+      margin: 8px 0 0;
+      font-size: 0.92rem;
+      line-height: 1.45;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      background: var(--border);
+    }
+
+    .field {
+      min-height: 68px;
+      background: rgba(31, 41, 55, 0.78);
+      padding: 12px;
+    }
+
+    .field .label {
+      color: var(--muted);
+      font-size: 0.78rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+
+    .field .value {
+      color: var(--text);
+      font-size: 0.95rem;
+      overflow-wrap: anywhere;
+    }
+
+    footer {
+      color: var(--muted);
+      text-align: center;
+      margin-top: 16px;
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 860px) {
+      .grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .result-top,
+      .location-header {
+        grid-template-columns: 1fr;
+      }
+
+      .status-pill,
+      .grid-badge {
+        width: fit-content;
+      }
+    }
+
+    @media (max-width: 560px) {
+      .wrap {
+        width: min(100% - 20px, 1100px);
+        padding: 16px 0;
+      }
+
+      .search-card, .result-card {
+        border-radius: 16px;
+      }
+
+      .search-row {
+        flex-direction: column;
+        align-items: center;
+      }
+
+      .input-wrap {
+        width: 180px;
+      }
+
+      .button-wrap {
+        width: 180px;
+      }
+
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      .result-top,
+      .location-panel {
+        padding-left: 20px;
+        padding-right: 20px;
+      }
+
+      .map-wrap {
+        min-height: 220px;
+      }
+
+      .map-wrap iframe {
+        height: 250px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <div class="badge">Amateur Radio Callsign Lookup</div>
+      <h1>HamDB Lookup</h1>
+      <p class="subtitle">
+        Search a U.S. amateur radio callsign and display license, location, grid square, and address details from HamDB.
+      </p>
+    </header>
+
+    <section class="search-card" aria-label="Callsign search">
+      <div class="search-row">
+        <div class="input-wrap">
+          <label for="callsignInput">Enter callsign</label>
+          <input
+            id="callsignInput"
+            name="callsign"
+            type="text"
+            placeholder="Example: W1AW"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            maxlength="8"
+            size="8"
+          />
+        </div>
+        <div class="button-wrap">
+          <button id="searchButton" type="button">Lookup</button>
+        </div>
+      </div>
+
+      <p class="hint">API format used: <code>https://api.hamdb.org/v1/{callsign}/json/appname</code></p>
+      <div id="message" class="message" role="status"></div>
+    </section>
+
+    <section id="resultCard" class="result-card" aria-label="Callsign result">
+      <div class="result-top">
+        <div>
+          <h2 id="callTitle" class="call-title">—</h2>
+          <div id="nameLine" class="name-line">—</div>
+        </div>
+        <div id="statusPill" class="status-pill">—</div>
+      </div>
+
+      <div id="locationPanel" class="location-panel">
+        <div class="location-header">
+          <div>
+            <h3 class="location-title">Map Location</h3>
+            <div id="locationText" class="name-line">—</div>
+          </div>
+          <div id="gridBadge" class="grid-badge">—</div>
+        </div>
+        <div class="map-wrap">
+          <iframe id="mapFrame" title="Callsign map location" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        </div>
+        <p class="map-note">
+          Map is based on the latitude and longitude returned by HamDB. Grid square shown above is returned directly from the API.
+        </p>
+      </div>
+
+      <div id="fieldsGrid" class="grid"></div>
+    </section>
+
+    <footer>
+      Data is returned by HamDB. Verify critical licensing information with official FCC sources.
+    </footer>
+  </main>
+
+  <script>
+    (function () {
+      var input = document.getElementById('callsignInput');
+      var button = document.getElementById('searchButton');
+      var message = document.getElementById('message');
+      var resultCard = document.getElementById('resultCard');
+      var fieldsGrid = document.getElementById('fieldsGrid');
+      var callTitle = document.getElementById('callTitle');
+      var nameLine = document.getElementById('nameLine');
+      var statusPill = document.getElementById('statusPill');
+      var locationPanel = document.getElementById('locationPanel');
+      var locationText = document.getElementById('locationText');
+      var gridBadge = document.getElementById('gridBadge');
+      var mapFrame = document.getElementById('mapFrame');
+
+      var APP_NAME = 'callsign-lookup-site';
+
+      var requestedFields = [
+        ['call', 'Call'],
+        ['class', 'Class'],
+        ['expires', 'Expires'],
+        ['status', 'Status'],
+        ['grid', 'Grid'],
+        ['lat', 'Latitude'],
+        ['lon', 'Longitude'],
+        ['fname', 'First Name'],
+        ['mi', 'Middle Initial'],
+        ['name', 'Name'],
+        ['addr1', 'Address 1'],
+        ['addr2', 'Address 2'],
+        ['state', 'State'],
+        ['zip', 'ZIP'],
+        ['country', 'Country']
+      ];
+
+      function setMessage(text, type) {
+        message.textContent = text;
+        message.className = 'message show' + (type ? ' ' + type : '');
+      }
+
+      function clean(value) {
+        if (value === undefined || value === null || value === '') return '—';
+        var str = String(value).replace(/^\s+|\s+$/g, '');
+        return str || '—';
+      }
+
+      function normalizeCallsign(value) {
+        return String(value || '').replace(/^\s+|\s+$/g, '').toUpperCase().replace(/\s+/g, '');
+      }
+
+      function getLicensePayload(apiResponse) {
+        if (apiResponse && apiResponse.hamdb && apiResponse.hamdb.callsign) {
+          return apiResponse.hamdb.callsign;
+        }
+        if (apiResponse && apiResponse.callsign) {
+          return apiResponse.callsign;
+        }
+        return apiResponse || {};
+      }
+
+      function renderFields(data) {
+        fieldsGrid.innerHTML = '';
+
+        for (var i = 0; i < requestedFields.length; i++) {
+          var key = requestedFields[i][0];
+          var label = requestedFields[i][1];
+
+          var field = document.createElement('div');
+          field.className = 'field';
+
+          var labelEl = document.createElement('div');
+          labelEl.className = 'label';
+          labelEl.textContent = label;
+
+          var valueEl = document.createElement('div');
+          valueEl.className = 'value';
+          valueEl.textContent = clean(data[key]);
+
+          field.appendChild(labelEl);
+          field.appendChild(valueEl);
+          fieldsGrid.appendChild(field);
+        }
+      }
+
+      function renderLocation(data) {
+        var grid = clean(data.grid);
+        var lat = clean(data.lat);
+        var lon = clean(data.lon);
+        var addr1 = clean(data.addr1);
+        var addr2 = clean(data.addr2);
+        var state = clean(data.state);
+        var zip = clean(data.zip);
+        var country = clean(data.country);
+
+        gridBadge.textContent = grid;
+
+        var locationParts = [];
+        if (addr1 !== '—') locationParts.push(addr1);
+        if (addr2 !== '—') locationParts.push(addr2);
+        if (state !== '—') locationParts.push(state);
+        if (zip !== '—') locationParts.push(zip);
+        if (country !== '—') locationParts.push(country);
+
+        if (lat !== '—' && lon !== '—') {
+          locationText.textContent = locationParts.length ? locationParts.join(', ') + ' • ' + lat + ', ' + lon : lat + ', ' + lon;
+          mapFrame.src = 'https://maps.google.com/maps?q=' + encodeURIComponent(lat + ',' + lon) + '&z=10&output=embed';
+          locationPanel.className = 'location-panel show';
+        } else if (grid !== '—') {
+          locationText.textContent = locationParts.length ? locationParts.join(', ') : 'Grid square: ' + grid;
+          mapFrame.removeAttribute('src');
+          locationPanel.className = 'location-panel show';
+        } else {
+          mapFrame.removeAttribute('src');
+          locationPanel.className = 'location-panel';
+        }
+      }
+
+      function renderResult(data) {
+        var call = clean(data.call);
+        var fullName = clean(data.name);
+        var firstName = clean(data.fname);
+        var middleInitial = clean(data.mi);
+        var status = clean(data.status);
+        var licenseClass = clean(data.class);
+        var expires = clean(data.expires);
+
+        callTitle.textContent = call;
+        nameLine.textContent = fullName + ' • Class ' + licenseClass + ' • Expires ' + expires;
+
+        statusPill.textContent = status;
+        statusPill.className = 'status-pill ' + status.toLowerCase();
+
+        renderLocation(data);
+        renderFields(data);
+
+        resultCard.className = 'result-card show';
+
+        var foundMsg = 'Found ' + call;
+        if (firstName !== '—') {
+          foundMsg += ' for ' + firstName;
+          if (middleInitial !== '—') {
+            foundMsg += ' ' + middleInitial + '.';
+          }
+        }
+        foundMsg += '.';
+
+        setMessage(foundMsg, 'success');
+      }
+
+      function lookupCallsign(callsign) {
+        var endpoint = 'https://api.hamdb.org/v1/' + encodeURIComponent(callsign) + '/json/' + encodeURIComponent(APP_NAME);
+
+        return fetch(endpoint, {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json'
+          },
+          cache: 'no-store'
+        }).then(function (response) {
+          if (!response.ok) {
+            throw new Error('HamDB returned HTTP ' + response.status + '.');
+          }
+          return response.json();
+        });
+      }
+
+      function doLookup() {
+        var callsign = normalizeCallsign(input.value);
+
+        if (!callsign) {
+          setMessage('Please enter a callsign.', 'error');
+          return false;
+        }
+
+        button.disabled = true;
+        button.textContent = 'Searching...';
+        resultCard.className = 'result-card';
+        locationPanel.className = 'location-panel';
+        mapFrame.removeAttribute('src');
+        setMessage('Looking up ' + callsign + '...');
+
+        lookupCallsign(callsign)
+          .then(function (apiResponse) {
+            var data = getLicensePayload(apiResponse);
+
+            if (!data || Object.keys(data).length === 0 || clean(data.call) === '—') {
+              throw new Error('No callsign record was found.');
+            }
+
+            renderResult(data);
+          })
+          .catch(function (error) {
+            resultCard.className = 'result-card';
+            locationPanel.className = 'location-panel';
+            mapFrame.removeAttribute('src');
+            setMessage(error && error.message ? error.message : 'Something went wrong while looking up that callsign.', 'error');
+          })
+          .then(function () {
+            button.disabled = false;
+            button.textContent = 'Lookup';
+          });
+
+        return false;
+      }
+
+      button.onclick = function (event) {
+        if (event) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return doLookup();
+      };
+
+      button.addEventListener('touchend', function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+        return doLookup();
+      }, false);
+
+      input.addEventListener('keydown', function (event) {
+        if (event.key === 'Enter' || event.keyCode === 13) {
+          event.preventDefault();
+          doLookup();
+        }
+      }, false);
+
+      setMessage('Ready. Enter a callsign and tap Lookup.');
+    })();
+  </script>
+</body>
+</html>
